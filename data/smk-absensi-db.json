@@ -1,0 +1,147 @@
+{
+  "users": [],
+  "students": [
+    {
+      "id": "37a2d1be-5dd3-4311-9b74-7826729ae1af",
+      "nis": "20260101",
+      "name": "Aditya Pratama Wijaya",
+      "kelas": "X TKJ 1",
+      "createdAt": "2026-11-20T01:40:15.059Z"
+    },
+    {
+      "id": "73d54713-aa7e-4ae9-a67f-cb443e81bd4a",
+      "nis": "20260102",
+      "name": "Siti Nurhaliza Putri",
+      "kelas": "X TKJ 1",
+      "createdAt": "2026-11-20T01:40:15.059Z"
+    },
+    {
+      "id": "96d5b95a-3d26-454d-8707-74dfecffaead",
+      "nis": "20260103",
+      "name": "Muhammad Rizky Ramadhan",
+      "kelas": "X TKJ 1",
+      "createdAt": "2026-11-20T01:40:15.059Z"
+    },
+    {
+      "id": "55b6450b-f3a7-453f-a18b-9c575b79f3a4",
+      "nis": "20260104",
+      "name": "Nadia Kusuma Wardani",
+      "kelas": "X TKJ 1",
+      "createdAt": "2026-11-20T01:40:15.059Z"
+    },
+    {
+      "id": "58bd971e-5df7-4771-a0cf-671da74f11c5",
+      "nis": "20260201",
+      "name": "Bagas Maulana Hakim",
+      "kelas": "XI DKV 1",
+      "createdAt": "2026-11-20T01:40:15.059Z"
+    },
+    {
+      "id": "30162ad1-5d61-4e2e-84c4-39a77ec90f37",
+      "nis": "20260202",
+      "name": "Aulia Rahmawati",
+      "kelas": "XI DKV 1",
+      "createdAt": "2026-11-20T01:40:15.059Z"
+    },
+    {
+      "id": "ad4af9e9-51ec-4934-8949-8d0133424220",
+      "nis": "20260203",
+      "name": "Fajar Dwi Santoso",
+      "kelas": "XI DKV 1",
+      "createdAt": "2026-11-20T01:40:15.059Z"
+    },
+    {
+      "id": "81cfef87-e0e3-40b6-a0f7-cef08263d3a1",
+      "nis": "20260204",
+      "name": "Clarissa Putri Anjani",
+      "kelas": "XI DKV 1",
+      "createdAt": "2026-11-20T01:40:15.059Z"
+    },
+    {
+      "id": "f94d8603-3119-4ada-a459-f07bfaf222ef",
+      "nis": "20260301",
+      "name": "Dewi Lestari Ningrum",
+      "kelas": "XII AK 1",
+      "createdAt": "2026-11-20T01:40:15.059Z"
+    },
+    {
+      "id": "c6625d92-507c-42f4-a653-f787d2036736",
+      "nis": "20260302",
+      "name": "Hendra Gunawan",
+      "kelas": "XII AK 1",
+      "createdAt": "2026-11-20T01:40:15.059Z"
+    },
+    {
+      "id": "07e77539-89c4-48b3-be15-3d0cd2ceaf67",
+      "nis": "20260303",
+      "name": "Rina Marlina Sari",
+      "kelas": "XII AK 1",
+      "createdAt": "2026-11-20T01:40:15.059Z"
+    },
+    {
+      "id": "1833c312-0e6c-4299-93fc-599f314a9b2f",
+      "nis": "20260401",
+      "name": "Kevin Alexander Tan",
+      "kelas": "XI BC 1",
+      "createdAt": "2026-11-20T01:40:15.059Z"
+    },
+    {
+      "id": "874fca9f-f509-4ef5-a071-fcfb63ded280",
+      "nis": "20260402",
+      "name": "Salsabila Az-Zahra",
+      "kelas": "XI BC 1",
+      "createdAt": "2026-11-20T01:40:15.059Z"
+    },
+    {
+      "id": "d18d8f6e-1ce7-4281-a80b-cd050c7f6c0e",
+      "nis": "20260403",
+      "name": "Dimas Arya Saputra",
+      "kelas": "XI BC 1",
+      "createdAt": "2026-11-20T01:40:15.059Z"
+    },
+    {
+      "id": "f941c0eb-3b55-4193-b2ef-d41aa66fcfc3",
+      "nis": "20260501",
+      "name": "Putri Ayu Wulandari",
+      "kelas": "X MPLB 1",
+      "createdAt": "2026-11-20T01:40:15.059Z"
+    },
+    {
+      "id": "628b6b74-71d0-4558-a73c-0f531707b093",
+      "nis": "20260502",
+      "name": "Taufik Hidayatullah",
+      "kelas": "X MPLB 1",
+      "createdAt": "2026-11-20T01:40:15.059Z"
+    },
+    {
+      "id": "5954c20b-a327-4ccc-a22e-bdb5392e826f",
+      "nis": "20260503",
+      "name": "Melati Sukma Dewi",
+      "kelas": "X MPLB 1",
+      "createdAt": "2026-11-20T01:40:15.059Z"
+    },
+    {
+      "id": "559b1701-bb2c-4c16-90b3-b043915aa41d",
+      "nis": "20260601",
+      "name": "Rafi Akbar Nugroho",
+      "kelas": "XII BD 1",
+      "createdAt": "2026-11-20T01:40:15.059Z"
+    },
+    {
+      "id": "0c2549f1-a794-409c-8a57-0acb4ad3fb39",
+      "nis": "20260602",
+      "name": "Zahra Amelia Kartika",
+      "kelas": "XII BD 1",
+      "createdAt": "2026-11-20T01:40:15.059Z"
+    },
+    {
+      "id": "9b85a2c9-b8ab-41bf-ba47-cc3b1866eb2e",
+      "nis": "20260603",
+      "name": "Ilham Kurniawan",
+      "kelas": "XII BD 1",
+      "createdAt": "2026-11-20T01:40:15.059Z"
+    }
+  ],
+  "employeeAttendance": [],
+  "studentAttendance": []
+}

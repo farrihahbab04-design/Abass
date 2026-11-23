@@ -1,0 +1,6 @@
+{
+  "name": "SMK Prima Unggul — Sistem Absensi Digital",
+  "description": "Aplikasi web absensi siswa dan absensi karyawan terpadu untuk SMK Prima Unggul dengan manajemen peran Admin, Guru, dan Tenaga Kependidikan.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
