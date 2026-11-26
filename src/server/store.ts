@@ -25,7 +25,9 @@ interface DatabaseSchema {
   studentAttendance: StudentAttendanceRecord[];
 }
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DATA_DIR = process.env.VERCEL
+  ? path.join('/tmp', 'smk-prima-unggul-data')
+  : path.resolve(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'smk-absensi-db.json');
 
 const SESSION_SECRET =

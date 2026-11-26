@@ -119,6 +119,39 @@ export default function LoginPage() {
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-white p-8">
+            {!hasUsers && (
+              <div className="mb-6 grid grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('login');
+                    setError(null);
+                  }}
+                  className={`rounded-md px-3 py-2 text-xs font-semibold transition-colors ${
+                    mode === 'login'
+                      ? 'bg-red-700 text-white'
+                      : 'text-slate-600 hover:text-slate-950'
+                  }`}
+                >
+                  Masuk Akun
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('register');
+                    setError(null);
+                  }}
+                  className={`rounded-md px-3 py-2 text-xs font-semibold transition-colors ${
+                    mode === 'register'
+                      ? 'bg-red-700 text-white'
+                      : 'text-slate-600 hover:text-slate-950'
+                  }`}
+                >
+                  Buat Admin Pertama
+                </button>
+              </div>
+            )}
+
             {mode === 'register' ? (
               <div className="mb-6">
                 <div className="flex items-center gap-2 text-xs font-semibold text-red-700">
@@ -297,7 +330,7 @@ export default function LoginPage() {
                     }}
                     className="font-semibold text-red-700 hover:underline"
                   >
-                    Sudah punya akun? Masuk di sini
+                    Sudah buat akun di Supabase Auth? Masuk di sini
                   </button>
                 ) : (
                   <button

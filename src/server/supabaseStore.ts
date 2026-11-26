@@ -1,4 +1,4 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient, type User as SupabaseAuthUser } from '@supabase/supabase-js';
 import type {
   DashboardSummary,
   EmployeeAttendanceRecord,
@@ -56,19 +56,53 @@ interface StudentAttRow {
 }
 
 let cachedAdminClient: SupabaseClient | null = null;
+let cachedConfigSignature = '';
+
+function getSupabaseUrl(): string | undefined {
+  return (
+    process.env.SUPABASE_URL ||
+    process.env.VITE_SUPABASE_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL
+  )?.trim();
+}
+
+function getSupabaseAnonKey(): string | undefined {
+  return (
+    process.env.SUPABASE_ANON_KEY ||
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  )?.trim();
+}
+
+function getSupabaseServiceKey(): string | undefined {
+  return process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+}
 
 export function isSupabaseConfigured(): boolean {
-  return Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
+  const url = getSupabaseUrl();
+  const key = getSupabaseServiceKey() || getSupabaseAnonKey();
+  return Boolean(url && key);
 }
 
 function getAdminClient(): SupabaseClient {
-  if (cachedAdminClient) return cachedAdminClient;
-  const url = process.env.SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !serviceKey) {
-    throw new Error('SUPABASE_URL dan SUPABASE_SERVICE_ROLE_KEY belum dikonfigurasi.');
+  const url = getSupabaseUrl();
+  const serviceKey = getSupabaseServiceKey();
+  const anonKey = getSupabaseAnonKey();
+  if (!url) {
+    throw new Error('SUPABASE_URL belum dikonfigurasi pada environment variables.');
   }
-  cachedAdminClient = createClient(url, serviceKey, {
+  const keyToUse = serviceKey || anonKey;
+  if (!keyToUse) {
+    throw new Error(
+      'SUPABASE_SERVICE_ROLE_KEY atau SUPABASE_ANON_KEY belum dikonfigurasi pada environment variables.',
+    );
+  }
+  const sig = `${url}::${keyToUse}`;
+  if (cachedAdminClient && cachedConfigSignature === sig) {
+    return cachedAdminClient;
+  }
+  cachedConfigSignature = sig;
+  cachedAdminClient = createClient(url, keyToUse, {
     auth: {
       autoRefreshToken: false,
       persistSession: false,
@@ -77,15 +111,45 @@ function getAdminClient(): SupabaseClient {
   return cachedAdminClient;
 }
 
-function createEphemeralAuthClient(): SupabaseClient {
-  const url = process.env.SUPABASE_URL!;
-  const key = process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY!;
+function requireServiceRoleKey(): string {
+  const serviceKey = getSupabaseServiceKey();
+  if (!serviceKey) {
+    throw new Error(
+      'SUPABASE_SERVICE_ROLE_KEY wajib diisi di environment variables server untuk operasi manajemen akun.',
+    );
+  }
+  return serviceKey;
+}
+
+function createEphemeralAuthClient(accessToken?: string): SupabaseClient {
+  const url = getSupabaseUrl();
+  const key = getSupabaseAnonKey() || getSupabaseServiceKey();
+  if (!url || !key) {
+    throw new Error('SUPABASE_URL dan SUPABASE_ANON_KEY belum dikonfigurasi.');
+  }
   return createClient(url, key, {
     auth: {
       autoRefreshToken: false,
       persistSession: false,
     },
+    global: accessToken
+      ? {
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+          },
+        }
+      : undefined,
   });
+}
+
+function normalizeSupabaseError(errMessage: string): string {
+  if (errMessage.includes('relation "public.profiles" does not exist')) {
+    return 'Tabel database belum dibuat di Supabase. Jalankan skrip supabase/schema.sql di SQL Editor Supabase terlebih dahulu.';
+  }
+  if (errMessage.toLowerCase().includes('email not confirmed')) {
+    return 'Email belum dikonfirmasi di Supabase Authentication. Konfirmasi user atau aktifkan Auto Confirm di Supabase.';
+  }
+  return errMessage;
 }
 
 function mapProfile(row: ProfileRow): PublicUser {
@@ -141,7 +205,13 @@ export async function sbHasAnyUsers(): Promise<boolean> {
   const { count, error } = await supabase
     .from('profiles')
     .select('id', { count: 'exact', head: true });
-  if (error) throw new Error(error.message);
+  if (error) {
+    // If RLS blocks anon count without service role key, assume users may exist so login form stays accessible
+    if (!getSupabaseServiceKey()) {
+      return true;
+    }
+    throw new Error(normalizeSupabaseError(error.message));
+  }
   return (count ?? 0) > 0;
 }
 
@@ -152,8 +222,81 @@ export async function sbGetUserById(id: string): Promise<PublicUser | null> {
     .select('*')
     .eq('id', id)
     .maybeSingle();
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(normalizeSupabaseError(error.message));
   return data ? mapProfile(data as ProfileRow) : null;
+}
+
+async function ensureProfileForAuthUser(
+  authUser: SupabaseAuthUser,
+  client: SupabaseClient,
+): Promise<PublicUser> {
+  const { data: existingProfile, error: lookupError } = await client
+    .from('profiles')
+    .select('*')
+    .eq('id', authUser.id)
+    .maybeSingle();
+
+  if (lookupError) {
+    throw new Error(normalizeSupabaseError(lookupError.message));
+  }
+  if (existingProfile) {
+    return mapProfile(existingProfile as ProfileRow);
+  }
+
+  // User existed in Supabase Auth before profiles trigger was created: auto-provision profile!
+  const writeClient = getSupabaseServiceKey() ? getAdminClient() : client;
+  const { count } = await writeClient
+    .from('profiles')
+    .select('id', { count: 'exact', head: true });
+
+  const meta = (authUser.user_metadata || {}) as Record<string, unknown>;
+  const metaRole = typeof meta.role === 'string' ? meta.role : '';
+  const role: UserRole =
+    (count ?? 0) === 0
+      ? 'admin'
+      : metaRole === 'admin' || metaRole === 'guru' || metaRole === 'tenaga_kependidikan'
+        ? metaRole
+        : 'tenaga_kependidikan';
+
+  const email = (authUser.email || '').toLowerCase();
+  const name =
+    typeof meta.name === 'string' && meta.name.trim()
+      ? meta.name.trim()
+      : email.split('@')[0] || 'Pengguna';
+  const nip = typeof meta.nip === 'string' && meta.nip.trim() ? meta.nip.trim() : '-';
+  const position =
+    typeof meta.position === 'string' && meta.position.trim()
+      ? meta.position.trim()
+      : role === 'admin'
+        ? 'Administrator Utama'
+        : role === 'guru'
+          ? 'Guru Mata Pelajaran'
+          : 'Staf Tata Usaha';
+
+  const { data: inserted, error: insertError } = await writeClient
+    .from('profiles')
+    .upsert(
+      {
+        id: authUser.id,
+        name,
+        email,
+        role,
+        nip,
+        position,
+      },
+      { onConflict: 'id' },
+    )
+    .select('*')
+    .single();
+
+  if (insertError || !inserted) {
+    throw new Error(
+      normalizeSupabaseError(
+        insertError?.message || 'Gagal menyinkronkan profil pengguna ke tabel profiles.',
+      ),
+    );
+  }
+  return mapProfile(inserted as ProfileRow);
 }
 
 export async function sbRegisterFirstAdmin(input: {
@@ -163,6 +306,7 @@ export async function sbRegisterFirstAdmin(input: {
   nip?: string;
   position?: string;
 }): Promise<PublicUser> {
+  requireServiceRoleKey();
   const exists = await sbHasAnyUsers();
   if (exists) {
     throw new Error('Registrasi publik ditutup. Hubungi Admin untuk membuat akun baru.');
@@ -187,7 +331,9 @@ export async function sbRegisterFirstAdmin(input: {
   });
 
   if (authError || !authData.user) {
-    throw new Error(authError?.message || 'Gagal mendaftarkan admin di Supabase Auth.');
+    throw new Error(
+      normalizeSupabaseError(authError?.message || 'Gagal mendaftarkan admin di Supabase Auth.'),
+    );
   }
 
   const { data: profileData, error: profileError } = await supabase
@@ -207,7 +353,9 @@ export async function sbRegisterFirstAdmin(input: {
     .single();
 
   if (profileError || !profileData) {
-    throw new Error(profileError?.message || 'Gagal menyimpan profil admin di Supabase.');
+    throw new Error(
+      normalizeSupabaseError(profileError?.message || 'Gagal menyimpan profil admin di Supabase.'),
+    );
   }
 
   return mapProfile(profileData as ProfileRow);
@@ -219,10 +367,23 @@ export async function sbAuthenticateUser(email: string, password: string): Promi
     email: email.trim().toLowerCase(),
     password,
   });
-  if (error || !data.user) {
+
+  if (error) {
+    if (error.message.toLowerCase().includes('email not confirmed')) {
+      throw new Error(normalizeSupabaseError(error.message));
+    }
     return null;
   }
-  return sbGetUserById(data.user.id);
+
+  if (!data.user) {
+    return null;
+  }
+
+  const scopedClient = getSupabaseServiceKey()
+    ? getAdminClient()
+    : createEphemeralAuthClient(data.session?.access_token);
+
+  return ensureProfileForAuthUser(data.user, scopedClient);
 }
 
 export async function sbListUsers(): Promise<PublicUser[]> {
@@ -231,7 +392,7 @@ export async function sbListUsers(): Promise<PublicUser[]> {
     .from('profiles')
     .select('*')
     .order('created_at', { ascending: true });
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(normalizeSupabaseError(error.message));
   return ((data || []) as ProfileRow[]).map(mapProfile);
 }
 
@@ -243,6 +404,7 @@ export async function sbCreateUserByAdmin(input: {
   nip?: string;
   position?: string;
 }): Promise<PublicUser> {
+  requireServiceRoleKey();
   const supabase = getAdminClient();
   const cleanName = input.name.trim();
   const cleanEmail = input.email.trim().toLowerCase();
@@ -268,7 +430,9 @@ export async function sbCreateUserByAdmin(input: {
   });
 
   if (authError || !authData.user) {
-    throw new Error(authError?.message || 'Gagal membuat user di Supabase Auth.');
+    throw new Error(
+      normalizeSupabaseError(authError?.message || 'Gagal membuat user di Supabase Auth.'),
+    );
   }
 
   const { data: profileData, error: profileError } = await supabase
@@ -288,7 +452,9 @@ export async function sbCreateUserByAdmin(input: {
     .single();
 
   if (profileError || !profileData) {
-    throw new Error(profileError?.message || 'Gagal menyimpan profil pengguna.');
+    throw new Error(
+      normalizeSupabaseError(profileError?.message || 'Gagal menyimpan profil pengguna.'),
+    );
   }
 
   return mapProfile(profileData as ProfileRow);
@@ -305,6 +471,7 @@ export async function sbUpdateUserByAdmin(
     password?: string;
   },
 ): Promise<PublicUser> {
+  requireServiceRoleKey();
   const supabase = getAdminClient();
   const existing = await sbGetUserById(id);
   if (!existing) {
@@ -346,7 +513,7 @@ export async function sbUpdateUserByAdmin(
 
   const { error: authError } = await supabase.auth.admin.updateUserById(id, authUpdates);
   if (authError) {
-    throw new Error(authError.message);
+    throw new Error(normalizeSupabaseError(authError.message));
   }
 
   const { data: updated, error: profileError } = await supabase
@@ -363,13 +530,16 @@ export async function sbUpdateUserByAdmin(
     .single();
 
   if (profileError || !updated) {
-    throw new Error(profileError?.message || 'Gagal memperbarui profil user.');
+    throw new Error(
+      normalizeSupabaseError(profileError?.message || 'Gagal memperbarui profil user.'),
+    );
   }
 
   return mapProfile(updated as ProfileRow);
 }
 
 export async function sbHardDeleteUserByAdmin(id: string, actingAdminId: string): Promise<void> {
+  requireServiceRoleKey();
   if (id === actingAdminId) {
     throw new Error('Tidak dapat menghapus akun yang sedang digunakan.');
   }
@@ -388,10 +558,9 @@ export async function sbHardDeleteUserByAdmin(id: string, actingAdminId: string)
     }
   }
 
-  // Hard delete from Supabase Auth (cascades to profiles & employee_attendance via FK ON DELETE CASCADE)
   const { error } = await supabase.auth.admin.deleteUser(id);
   if (error) {
-    throw new Error(error.message);
+    throw new Error(normalizeSupabaseError(error.message));
   }
 }
 
@@ -402,7 +571,7 @@ export async function sbListStudents(filters?: { kelas?: string; search?: string
     query = query.eq('kelas', filters.kelas);
   }
   const { data, error } = await query;
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(normalizeSupabaseError(error.message));
 
   let students = ((data || []) as StudentRow[]).map(mapStudent);
   if (filters?.search && filters.search.trim()) {
@@ -429,7 +598,7 @@ export async function sbCreateStudent(input: { nis: string; name: string; kelas:
     .select('*')
     .single();
   if (error || !data) {
-    throw new Error(error?.message || 'Gagal menambahkan data siswa.');
+    throw new Error(normalizeSupabaseError(error?.message || 'Gagal menambahkan data siswa.'));
   }
   return mapStudent(data as StudentRow);
 }
@@ -451,7 +620,7 @@ export async function sbUpdateStudent(
     .select('*')
     .single();
   if (error || !data) {
-    throw new Error(error?.message || 'Gagal memperbarui data siswa.');
+    throw new Error(normalizeSupabaseError(error?.message || 'Gagal memperbarui data siswa.'));
   }
   return mapStudent(data as StudentRow);
 }
@@ -459,7 +628,7 @@ export async function sbUpdateStudent(
 export async function sbDeleteStudent(id: string): Promise<void> {
   const supabase = getAdminClient();
   const { error } = await supabase.from('students').delete().eq('id', id);
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(normalizeSupabaseError(error.message));
 }
 
 export async function sbGetMyEmployeeAttendance(userId: string): Promise<{
@@ -475,7 +644,7 @@ export async function sbGetMyEmployeeAttendance(userId: string): Promise<{
     .eq('user_id', userId)
     .order('date', { ascending: false })
     .order('updated_at', { ascending: false });
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(normalizeSupabaseError(error.message));
 
   const history = ((data || []) as EmployeeAttRow[]).map(mapEmployeeAttendance);
   const todayRecord = history.find((r) => r.date === today) || null;
@@ -503,7 +672,7 @@ export async function sbSubmitMyEmployeeAttendance(
     .eq('date', date)
     .maybeSingle();
 
-  if (fetchError) throw new Error(fetchError.message);
+  if (fetchError) throw new Error(normalizeSupabaseError(fetchError.message));
 
   if (input.action === 'checkout') {
     if (!existing) {
@@ -523,7 +692,9 @@ export async function sbSubmitMyEmployeeAttendance(
       .eq('id', row.id)
       .select('*')
       .single();
-    if (error || !updated) throw new Error(error?.message || 'Gagal mencatat absen pulang.');
+    if (error || !updated) {
+      throw new Error(normalizeSupabaseError(error?.message || 'Gagal mencatat absen pulang.'));
+    }
     return mapEmployeeAttendance(updated as EmployeeAttRow);
   }
 
@@ -535,8 +706,7 @@ export async function sbSubmitMyEmployeeAttendance(
     user_id: userId,
     date,
     status: targetStatus,
-    check_in_time:
-      targetStatus === 'Hadir' ? existingRow?.check_in_time || nowTime : null,
+    check_in_time: targetStatus === 'Hadir' ? existingRow?.check_in_time || nowTime : null,
     check_out_time: targetStatus === 'Hadir' ? existingRow?.check_out_time || null : null,
     note: input.note !== undefined ? input.note.trim() : existingRow?.note || '',
     updated_at: nowIso,
@@ -547,7 +717,9 @@ export async function sbSubmitMyEmployeeAttendance(
     .upsert(payload, { onConflict: 'user_id,date' })
     .select('*')
     .single();
-  if (error || !upserted) throw new Error(error?.message || 'Gagal menyimpan absensi.');
+  if (error || !upserted) {
+    throw new Error(normalizeSupabaseError(error?.message || 'Gagal menyimpan absensi.'));
+  }
   return mapEmployeeAttendance(upserted as EmployeeAttRow);
 }
 
@@ -570,7 +742,7 @@ export async function sbGetEmployeeAttendanceRecap(filters?: {
   if (filters?.status && filters.status !== 'ALL') query = query.eq('status', filters.status);
 
   const { data, error } = await query;
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(normalizeSupabaseError(error.message));
 
   let results: EmployeeAttendanceWithUser[] = ((data || []) as EmployeeAttRow[])
     .map((row) => {
@@ -613,7 +785,7 @@ export async function sbGetStudentAttendanceSheet(
     sbListStudents({ kelas }),
     supabase.from('student_attendance').select('*').eq('date', date),
   ]);
-  if (attRes.error) throw new Error(attRes.error.message);
+  if (attRes.error) throw new Error(normalizeSupabaseError(attRes.error.message));
 
   const recMap = new Map(
     ((attRes.data || []) as StudentAttRow[]).map((r) => [r.student_id, mapStudentAttendance(r)]),
@@ -648,7 +820,7 @@ export async function sbSaveStudentAttendanceBatch(
     .from('student_attendance')
     .upsert(payload, { onConflict: 'student_id,date' })
     .select('*');
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(normalizeSupabaseError(error.message));
 
   return ((data || []) as StudentAttRow[]).map(mapStudentAttendance);
 }
@@ -671,7 +843,7 @@ export async function sbGetStudentAttendanceRecap(filters?: {
   if (filters?.status && filters.status !== 'ALL') query = query.eq('status', filters.status);
 
   const { data, error } = await query;
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(normalizeSupabaseError(error.message));
 
   let results: StudentAttendanceWithStudent[] = ((data || []) as StudentAttRow[])
     .map((row) => {
@@ -713,10 +885,10 @@ export async function sbGetDashboardSummary(user: PublicUser): Promise<Dashboard
     supabase.from('student_attendance').select('*').eq('date', today),
   ]);
 
-  if (usersRes.error) throw new Error(usersRes.error.message);
-  if (studentsRes.error) throw new Error(studentsRes.error.message);
-  if (empAttRes.error) throw new Error(empAttRes.error.message);
-  if (studAttRes.error) throw new Error(studAttRes.error.message);
+  if (usersRes.error) throw new Error(normalizeSupabaseError(usersRes.error.message));
+  if (studentsRes.error) throw new Error(normalizeSupabaseError(studentsRes.error.message));
+  if (empAttRes.error) throw new Error(normalizeSupabaseError(empAttRes.error.message));
+  if (studAttRes.error) throw new Error(normalizeSupabaseError(studAttRes.error.message));
 
   const totalUsers = usersRes.count ?? 0;
   const students = ((studentsRes.data || []) as StudentRow[]).map(mapStudent);

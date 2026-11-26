@@ -49,9 +49,23 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     credentials: 'include',
   });
 
-  const data = await res.json().catch(() => ({}));
+  const rawText = await res.text();
+  let data: Record<string, unknown> = {};
+  if (rawText) {
+    try {
+      data = JSON.parse(rawText) as Record<string, unknown>;
+    } catch {
+      // Non-JSON response (e.g. hosting 404/502 page)
+    }
+  }
   if (!res.ok) {
-    throw new Error(typeof data.error === 'string' ? data.error : 'Terjadi kesalahan pada server.');
+    if (typeof data.error === 'string' && data.error) {
+      throw new Error(data.error);
+    }
+    if (res.status === 404) {
+      throw new Error('Endpoint API (/api) tidak ditemukan di server. Pastikan serverless API dan environment variables Supabase sudah aktif.');
+    }
+    throw new Error(`Terjadi kesalahan pada server (HTTP ${res.status}).`);
   }
   return data as T;
 }
